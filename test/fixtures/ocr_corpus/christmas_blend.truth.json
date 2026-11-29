@@ -1,0 +1,16 @@
+{
+  "id": "christmas_blend",
+  "notes": "어두운 띠 위 한/영 2줄 제목. `BLEND INFO` 아래 성분 4행 — 한글 줄 + 영문 줄 + 오른쪽 끝 비율. `TASTING NOTES` 아래 글머리표 4개, 각각 한글 + 영문 2줄 — 컵노트는 한글판으로 적는다(채점기가 노트마다 대안 목록을 받지 않는다). 하단 `프릳츠`는 로고 글자다. 성분 행의 국가 뒤 말은 농장·워싱스테이션·품종이 섞여 있고 지역 라벨이 없다(R3) — Ethiopia 둘만 지역 경로(Gedeb, Limu Gera)를 받아주고 비워도 정답. Costa Rica `Vista al Valle`(농장)·`Villa Sarchi`(품종), Colombia `El Diviso`(농장)·`Sidra`(품종)는 지역이 아니다. `Black Honey`·`Yellow Honey`는 honey(R5). 날짜·로스팅 표기 없음.",
+  "name": ["크리스마스블렌드", "CHRISTMAS BLEND"],
+  "roaster": "프릳츠",
+  "roastDate": null,
+  "roastLevel": null,
+  "type": "blend",
+  "cupNotes": ["베리", "초콜릿", "패션푸르츠 잼", "로즈 힙 티의 긴 여운"],
+  "components": [
+    {"country": "Ethiopia", "region": [null, "Gedeb", "Gedeb Lalesa", "게뎁", "게뎁 라레사"], "process": "honey", "ratioPercent": 30},
+    {"country": "Ethiopia", "region": [null, "Limu", "Limu Gera", "Limu Gera Gato", "리무", "리무 게라", "리무 게라 가토"], "process": "natural", "ratioPercent": 30},
+    {"country": "Costa Rica", "region": null, "process": "honey", "ratioPercent": 30},
+    {"country": "Colombia", "region": null, "process": "natural", "ratioPercent": 10}
+  ]
+}

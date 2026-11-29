@@ -1,0 +1,15 @@
+{
+  "id": "blue_blending",
+  "notes": "한/영 2줄 제목, 라벨 없음. 제목 아래 쉼표 줄 `플로럴, 복합적인 베리의 산미, 밀크 초콜렛의 단맛`을 라벨 없는 컵노트 목록으로 받는다(R7 — 산문이 아니라 쉼표 목록). 향·산미·단맛 점 척도는 앱 필드가 아니다. 성분은 `ETHIOPIA NATURAL 60%`처럼 한 줄 머리 + 그 아래 한글 산문 단락 — 산문 속 `딸기, 블랙베리`·`블랙커런트, 블루베리, 복숭아` 등은 묘사라 컵노트가 아니다(R7). Ethiopia가 두 번 나오는 게 정상이다(내추럴·워시드 두 성분). 로스터리·날짜·로스팅 표기 없음.",
+  "name": ["블루 블랜딩", "BLUE BLENDING"],
+  "roaster": null,
+  "roastDate": null,
+  "roastLevel": null,
+  "type": "blend",
+  "cupNotes": ["플로럴", "복합적인 베리의 산미", "밀크 초콜렛의 단맛"],
+  "components": [
+    {"country": "Ethiopia", "region": null, "process": "natural", "ratioPercent": 60},
+    {"country": "Kenya", "region": null, "process": null, "ratioPercent": 20},
+    {"country": "Ethiopia", "region": null, "process": "washed", "ratioPercent": 20}
+  ]
+}

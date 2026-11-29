@@ -99,6 +99,16 @@ void main() {
       expect(d.components.single.process, Process.other);
       expect(d.components.single.region, isNull);
     });
+    test('라벨된 한/영 병기 가공값은 그 가공이다', () {
+      final d = parseOcrText('Ethiopia\n가공방식 : 내추럴 Natural');
+      expect(d.components.single.process, Process.natural);
+    });
+    test('성분의 가공이 카드 앞쪽 다른 줄의 가공 키워드보다 우선', () {
+      // `허니콤`(벌집)은 맛 묘사다. 카드 전체에서 가장 앞의 키워드를 쓰면
+      // 라벨이 붙은 `Natural`을 덮어쓴다.
+      final d = parseOcrText('Ethiopia\n#허니콤 #황도\n가공방식 : Natural');
+      expect(d.components.single.process, Process.natural);
+    });
   });
 
   group('cupNotes', () {
@@ -106,6 +116,10 @@ void main() {
       expect(parseOcrText('Notes: Blueberry, Jasmine, Black Tea').cupNotes,
           ['Blueberry', 'Jasmine', 'Black Tea']);
       expect(parseOcrText('컵노트: 블루베리 · 자스민').cupNotes, ['블루베리', '자스민']);
+    });
+    test('목록 끝 마침표는 노트에 붙이지 않는다', () {
+      expect(parseOcrText('컵노트: 오렌지블라썸, 자스민, 살구.').cupNotes,
+          ['오렌지블라썸', '자스민', '살구']);
     });
     test('라벨 없으면 빈 리스트', () {
       expect(parseOcrText('Ethiopia').cupNotes, isEmpty);
@@ -493,17 +507,10 @@ void main() {
       // `Natural 70940%`로 붙여 읽어 단어 경계가 사라졌다. 추측해 채우면
       // 조용히 틀린 값이 저장된다.
       expect(d.components.map((c) => c.ratioPercent), [null, 40, 20]);
-      // region은 실측값을 그대로 고정한다 — 지역 라벨이 카드에 아예 없어
-      // 셋 다 지역명이 아니다. Thailand는 "Blending Info" 섹션 헤더를
-      // 값으로 오채움하던 버그를 고쳤지만, 다음으로 가까운 후보인
-      // "bio control Natural 70940%"에서 가공법만 제거한 나머지라 여전히
-      // 지역명이 아니다(같은 OCR 붙어읽기로 비율까지 뭉개진 잔여물). 이
-      // 값을 "더 낫게" 보이도록 추측 로직을 얹지 않는다 — 그러면 라벨
-      // 오채움과 같은 실수를 반복하게 된다.
-      expect(
-        d.components.map((c) => c.region),
-        ['bio control 70940%', 'GI -', 'Papayo'],
-      );
+      // 지역 라벨이 카드에 아예 없다. 예전에는 표-폴백이 `bio control 70940%`·
+      // `GI -`·`Papayo`(가공법만 지운 값 줄 잔여물)를 지역으로 넣었다 — 셋 다
+      // 지역명이 아니다. 라벨 없는 표 배치는 지역을 채우지 않는다.
+      expect(d.components.map((c) => c.region), [null, null, null]);
     });
   });
 
@@ -570,55 +577,26 @@ void main() {
       expect(d.roastDate, DateTime(2026, 7, 13));
     });
 
-    test('알려진 결함: 가공이 성분 줄에 적혀 있는데도 셋 다 null이다', () {
+    test('성분 줄에 적힌 가공을 그 성분의 가공으로 읽는다', () {
       final d = parseOcr(hwachaeLines);
 
-      // 값은 카드에 있다 — 세 성분 줄이 각각 `anaerobic`·`washed`·`washed`를
-      // 달고 있고, `_hasInlineComponentData`는 **바로 그 키워드**를 성분 3개를
-      // 인정하는 증거로 쓴다(panama는 `anaerobic` 없이는 인정조차 안 된다).
-      //
-      // 못 채우는 건 `_componentFor`가 그 값을 계산해 놓고 버리기 때문이다.
-      // 실측: 세 성분 모두 `sequentialProcess`가 anaerobic/washed/washed로
-      // 제대로 나오는데(panama 구간 = `' blackmoon, geisha, anaerobic n'`),
-      // `useSequentialFields = hasLocalSection || !unlabeled.hasLayout`가
-      // `_repeatedLayout`이 성립하는 순간 false가 되어 통째로 버려진다.
-      // "이 줄의 가공 키워드는 이 성분의 것"이라고 인정해 놓고 값으로는 못
-      // 쓰겠다는 내부 모순이다.
-      //
-      // 여기서 고치지 않는다 — 복구는 넓히기이고, 늦은 넓히기가 이 프로젝트의
-      // 알려진 실패 방식이다. 다음 브랜치로 미룬다.
-      expect(d.components.map((c) => c.process), [null, null, null]);
+      // 세 성분 줄이 각각 `anaerobic`·`washed`·`washed`를 달고 있다. 예전에는
+      // `_repeatedLayout`이 성립하면 순차 필드를 통째로 버려서 셋 다 null이었다.
+      expect(
+        d.components.map((c) => c.process),
+        [Process.anaerobic, Process.washed, Process.washed],
+      );
     });
 
-    test('알려진 결함: 표-폴백이 컵노트 조각을 Ethiopia 지역으로 오채움한다', () {
+    test('표-폴백은 지역을 채우지 않는다 — 컵노트 조각이 Ethiopia 지역이 되지 않는다', () {
       final d = parseOcr(hwachaeLines);
 
-      // 카드에 지역 라벨이 아예 없다. panama·ecuador는 소유 후보 줄이 하나도
-      // 없어 null로 남고(실측 0개), ethiopia만 3개를 가진다 — 그중 첫 줄인
-      // 컵노트 조각 `avour berry bomb, tropicalfruits,`(라벨 `flavour.`를
-      // OCR이 `avour`로 뭉갠 잔여물)가 지역으로 들어간다.
-      //
-      // 이게 통과하는 여백이 얼마나 얇은지 기록해 둔다:
-      // · `_isUnlabeledTableCandidate`의 세로 창은 `maxBottom + 4 * maxHeight`
-      //   = 1598 + 4×77 = 1906. 이 조각의 bottom은 1828로 78px 안쪽이다.
-      // · 두 번째 컵노트 줄(`igtlk tea, plun sorbet`, bottom 1915)은 9px 차로
-      //   창을 벗어난다.
-      // · `_unlabeledRegion`은 5단어부터 버린다. `avour berry bomb
-      //   tropicalfruits`는 정확히 4단어다.
-      // 9픽셀과 한 단어, 두 우연이 여백의 전부다.
-      //
-      // 그리고 이 둘 중 하나만 조여도 null이 되지는 않는다 — 다음 후보가
-      // `Designed for`(2단어, bottom 1593)라 그게 대신 지역이 된다. 창이나
-      // 단어 수를 손보는 것으로는 못 고친다는 뜻이다.
-      //
-      // 값을 고정해 두는 건 드리프트 방어이자, 고쳐졌을 때 이 테스트가 빨개져
-      // 눈에 띄게 하기 위해서다. 여기서 휴리스틱을 덧대 "더 낫게" 보이게 하지
-      // 않는다 — 직전 브랜치가 미룬 "모르면 null" 후속(직전 설계 §8)과 같은
-      // 문제이고, 그 결정과 함께 처리한다.
-      expect(
-        d.components.map((c) => c.region),
-        [null, null, 'avour berry bomb tropicalfruits'],
-      );
+      // 카드에 지역 라벨이 아예 없다. 예전에는 표-폴백이 Ethiopia 소유 후보의
+      // 첫 줄인 컵노트 조각 `avour berry bomb, tropicalfruits,`(라벨 `flavour.`를
+      // OCR이 `avour`로 뭉갠 잔여물)를 지역으로 넣었다. 세로 창이나 단어 수를
+      // 조여도 다음 후보 `Designed for`가 대신 들어와서, 라벨 없는 표 배치의
+      // 지역 채움 자체를 껐다.
+      expect(d.components.map((c) => c.region), [null, null, null]);
     });
 
     test('제품명은 비운다 — 사진 속 키보드가 제품명이 되면 안 된다', () {
@@ -639,6 +617,82 @@ void main() {
       // `Roastery`로 끝나는 유일한 줄을 잡는 규칙은 정상 동작했다.
       // 철자가 틀린 건 OCR 오독이며 파서가 고칠 수 있는 것이 아니다.
       expect(d.roaster, 'a Cotee Roastery');
+    });
+  });
+
+  group('컵노트 라벨 아래 한 줄씩 적은 목록', () {
+    // `TASTING NOTES` 아래 글머리표 목록(실카드 christmas_blend 모양). 줄 높이 40,
+    // 간격 10, 왼쪽 끝 50.
+    OcrLine row(String text, double top, {double left = 50, double? right}) =>
+        OcrLine(
+          text,
+          left: left,
+          top: top,
+          right: right ?? left + 300,
+          bottom: top + 40,
+        );
+    const label = OcrLine(
+      'TASTING NOTES',
+      left: 40,
+      top: 100,
+      right: 400,
+      bottom: 140,
+    );
+
+    test('한/영 병기 항목은 앞 언어판만 노트가 된다', () {
+      final draft = parseOcr([
+        label,
+        row('베리', 150),
+        row('Berry', 200),
+        row('초콜릿', 260),
+        row('Chocolate', 310),
+        row('패션푸르츠 잼', 370),
+        row('Passionfruit Jam', 420),
+      ]);
+      expect(draft.cupNotes, ['베리', '초콜릿', '패션푸르츠 잼']);
+    });
+
+    test('바로 아래 붙은 설명 문장은 노트가 아니다', () {
+      final draft = parseOcr([
+        label,
+        row('자두', 150),
+        row('홍차', 200),
+        // 마침표도 없고 세 단어라 영어 문장 조건으로는 걸리지 않는다.
+        row('단맛이 오래 남습니다', 250, right: 700),
+      ]);
+      expect(draft.cupNotes, ['자두', '홍차']);
+    });
+
+    test('바로 아래 붙은 영어 설명 문장은 노트가 아니다', () {
+      final draft = parseOcr([
+        label,
+        row('Plum', 150),
+        row('Black Tea', 200),
+        row('A juicy cup with a long finish.', 250, right: 700),
+      ]);
+      expect(draft.cupNotes, ['Plum', 'Black Tea']);
+    });
+
+    test('왼쪽 끝이 다른 줄(푸터)에서 목록이 끝난다', () {
+      final draft = parseOcr([
+        label,
+        row('Plum', 150),
+        row('Black Tea', 200),
+        row('Example Coffee Roasters', 250, left: 200, right: 600),
+      ]);
+      expect(draft.cupNotes, ['Plum', 'Black Tea']);
+    });
+
+    test('라벨에서 멀리 떨어진 줄은 목록으로 모으지 않는다', () {
+      // 라벨 바로 아래 한 줄을 읽는 기존 경로는 그대로 `Plum`을 가져간다.
+      // 이 목록 경로가 두 번째 줄까지 모으지 않는지만 본다.
+      final draft = parseOcr([label, row('Plum', 300), row('Black Tea', 350)]);
+      expect(draft.cupNotes, isNot(contains('Black Tea')));
+    });
+
+    test('서술어 없이 다로 끝나는 노트는 문장이 아니다', () {
+      final draft = parseOcr([label, row('레몬소다', 150), row('자두', 200)]);
+      expect(draft.cupNotes, ['레몬소다', '자두']);
     });
   });
 }

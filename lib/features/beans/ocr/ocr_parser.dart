@@ -231,6 +231,68 @@ List<String> _cupNoteBlockValues(List<OcrLine> lines) {
   return const [];
 }
 
+final RegExp _hangulText = RegExp(r'[가-힣]');
+final RegExp _koreanPredicateEnd = RegExp(r'(니다|요)[.!]?$');
+
+/// 맛 묘사 문장(`단맛이 오래 남습니다.`, `A juicy cup with a long finish.`).
+/// 노트 이름은 서술어로 끝나지 않고, 마침표로 끝나는 여러 단어 줄도 아니다.
+/// `다` 하나로 끝나는 건 문장으로 보지 않는다 — `레몬소다`·`크림소다`는 노트다.
+bool _looksLikeSentence(String text) =>
+    _koreanPredicateEnd.hasMatch(text) ||
+    (RegExp(r'[.!]$').hasMatch(text) && text.split(RegExp(r'\s+')).length >= 4);
+
+/// 컵노트 라벨 아래로 한 줄에 하나씩 이어지는 목록. 한/영 병기 목록이면 각 항목의
+/// 앞 언어판만 남긴다.
+List<String> _cupNoteListBelow(List<OcrLine> lines) {
+  for (final label in lines) {
+    if (!_cupTokens.contains(_norm(label.text)) || label.height <= 0) continue;
+    final h = label.height;
+    final hasRightValue = lines.any((v) =>
+        !identical(v, label) &&
+        v.text.trim().isNotEmpty &&
+        (v.centerY - label.centerY).abs() <= 0.6 * h &&
+        v.left >= label.right - 0.5 * h);
+    if (hasRightValue) continue;
+    final below = [
+      for (final v in lines)
+        if (!identical(v, label) &&
+            v.height > 0 &&
+            v.top >= label.bottom - 0.5 * h &&
+            v.left <= label.right &&
+            v.right >= label.left)
+          v,
+    ]..sort((a, b) => a.top.compareTo(b.top));
+    // 목록이 끝나는 곳에서 멈춘다. 끝을 놓치면 바로 아래 설명 문장이나 푸터
+    // (로스터리 이름)가 노트가 된다 — 목록 항목은 같은 왼쪽 끝에 줄지어 있고
+    // 문장이 아니다.
+    final run = <OcrLine>[];
+    for (final v in below) {
+      final text = v.text.trim();
+      if (_isLabel(text)) break;
+      final previous = run.isEmpty ? label : run.last;
+      if (v.top - previous.bottom > 1.5 * previous.height) break;
+      if (run.isNotEmpty && (v.left - run.first.left).abs() > v.height) break;
+      if (!_isCupNoteValue(text) || _looksLikeSentence(text)) break;
+      run.add(v);
+    }
+    final items = <String>[];
+    for (var i = 0; i < run.length; i++) {
+      items.add(run[i].text.trim());
+      if (i + 1 < run.length) {
+        final a = run[i];
+        final b = run[i + 1];
+        final h2 = a.height > b.height ? a.height : b.height;
+        if (b.top - a.bottom <= 0.5 * h2 &&
+            _hangulText.hasMatch(a.text) != _hangulText.hasMatch(b.text)) {
+          i++;
+        }
+      }
+    }
+    if (items.length >= 2) return _splitNotes(items.join(', '));
+  }
+  return const [];
+}
+
 /// 바레 라벨과 `Label: value` 형태를 기존 파서 어휘로 판별한다.
 bool isKnownOcrLabel(String text) {
   final trimmed = text.trim();
@@ -342,9 +404,10 @@ String? _valueFor(
   return (title.text.trim(), _stripBeanTypeSuffix(eyebrow?.text.trim()));
 }
 
+/// 목록 끝 항목에 붙은 마침표(`오렌지블라썸, 자스민, 살구.`)는 노트가 아니다.
 List<String> _splitNotes(String s) => s
     .split(RegExp(r'[,/·、]'))
-    .map((e) => e.trim())
+    .map((e) => e.trim().replaceFirst(RegExp(r'[.。]+$'), '').trim())
     .where((e) => e.isNotEmpty)
     .toList();
 
@@ -378,6 +441,7 @@ OcrDraft parseOcr(List<OcrLine> lines) {
   // 컵노트만 여러 줄을 모은다 — 원래 여러 항목의 나열이라 줄바꿈이 자연스럽다.
   // 지역·제품명은 한 줄이 관례라 과수집 위험이 커서 단일 줄을 유지한다.
   var cupNotes = _splitNotes(_cupNoteBlockValues(lines).join(', '));
+  if (cupNotes.isEmpty) cupNotes = _cupNoteListBelow(lines);
   if (cupNotes.isEmpty) {
     final cupSpatial = _spatialValue(
       lines,
@@ -417,9 +481,7 @@ OcrDraft parseOcr(List<OcrLine> lines) {
       OcrComponentDraft(
         country: component.country,
         region: region ?? component.region,
-        process: component.process == Process.other
-            ? Process.other
-            : process ?? component.process,
+        process: component.process ?? process,
         ratioPercent: component.ratioPercent,
       ),
     ];

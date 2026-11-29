@@ -17,11 +17,13 @@ void main() {
     ]);
     expect(components, hasLength(2));
     expect(components[0].country, 'Brazil');
-    expect(components[0].region, 'Cerrado');
+    // 라벨 없는 표 배치는 지역을 채우지 않는다 — `Cerrado`가 지역인지 농장인지
+    // 좌표로는 가릴 수 없다. 그 줄은 칩으로 남는다.
+    expect(components[0].region, isNull);
     expect(components[0].process, Process.natural);
     expect(components[0].ratioPercent, 60);
     expect(components[1].country, 'Ethiopia');
-    expect(components[1].region, 'Guji');
+    expect(components[1].region, isNull);
     expect(components[1].process, Process.washed);
     expect(components[1].ratioPercent, 40);
   });
@@ -459,7 +461,7 @@ void main() {
   });
 
   test(
-    'unlabeled repeated columns associate region and process by geometry',
+    'unlabeled repeated columns associate process by geometry, not region',
     () {
       final components = parseOcrComponents(const [
         OcrLine('Brazil', left: 100, top: 100, right: 180, bottom: 130),
@@ -470,10 +472,7 @@ void main() {
         OcrLine('Washed', left: 300, top: 220, right: 380, bottom: 250),
       ]);
 
-      expect(components.map((component) => component.region), [
-        'Cerrado',
-        'Guji',
-      ]);
+      expect(components.map((component) => component.region), [null, null]);
       expect(components.map((component) => component.process), [
         Process.natural,
         Process.washed,
@@ -492,10 +491,8 @@ void main() {
       OcrLine('WASHED', left: 1600, top: 1610, right: 1780, bottom: 1660),
     ]);
 
-    expect(components.map((component) => component.region), [
-      'CERRADO',
-      'GUJI',
-    ]);
+    // `지역` 라벨은 첫 행에만 있다 — 라벨이 없는 둘째 행의 `GUJI`는 채우지 않는다.
+    expect(components.map((component) => component.region), ['CERRADO', null]);
     expect(components.map((component) => component.process), [
       Process.natural,
       Process.washed,
@@ -602,10 +599,7 @@ void main() {
       'Ethiopia',
       'Brazil',
     ]);
-    expect(components.map((component) => component.region), [
-      'Guji',
-      'Cerrado',
-    ]);
+    expect(components.map((component) => component.region), [null, null]);
     expect(components.map((component) => component.process), [
       Process.washed,
       Process.natural,
@@ -814,10 +808,7 @@ void main() {
       'Brazil',
       'Brazil',
     ]);
-    expect(components.map((component) => component.region), [
-      'Cerrado',
-      'Mogiana',
-    ]);
+    expect(components.map((component) => component.region), [null, null]);
     expect(components.map((component) => component.process), [
       Process.natural,
       Process.washed,
@@ -1027,5 +1018,188 @@ void main() {
       expect(components.single.country, 'Ethiopia');
       expect(components.single.ratioPercent, isNull);
     });
+  });
+
+  group('앵커 줄의 가공', () {
+    test('반복 배치에서 국가 줄에 함께 적힌 가공을 읽는다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('Brazil Cerrado Natural 60%',
+            left: 100, top: 100, right: 800, bottom: 160),
+        OcrLine('Ethiopia Guji Washed 40%',
+            left: 100, top: 220, right: 800, bottom: 280),
+      ]);
+
+      expect(
+        components.map((c) => c.process),
+        [Process.natural, Process.washed],
+      );
+    });
+
+    test('가공 키워드를 품은 산문 단어는 앵커 줄의 가공이 아니다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('Brazil Cerrado naturally sweet 60%',
+            left: 100, top: 100, right: 800, bottom: 160),
+        OcrLine('Ethiopia Guji Washed 40%',
+            left: 100, top: 220, right: 800, bottom: 280),
+      ]);
+
+      expect(components.map((c) => c.process), [null, Process.washed]);
+    });
+
+    test('병기 줄에만 적힌 가공도 그 성분의 것이다', () {
+      // OCR이 한글 줄의 `허니`를 `허L`로 뭉갠 크리스마스 블렌드 첫 행 모양.
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 게뎁 라레사 블랙 허L',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('Ethiopia Gedeb Lalesa Black Honey',
+            left: 100, top: 185, right: 700, bottom: 265),
+        OcrLine('60%', left: 1500, top: 200, right: 1600, bottom: 260),
+        OcrLine('케냐 니에리 워시드',
+            left: 100, top: 330, right: 700, bottom: 410),
+        OcrLine('Kenya Nyeri Washed',
+            left: 100, top: 415, right: 700, bottom: 495),
+        OcrLine('40%', left: 1500, top: 430, right: 1600, bottom: 490),
+      ]);
+
+      expect(
+        components.map((c) => c.process),
+        [Process.honey, Process.washed],
+      );
+    });
+  });
+
+  group('한/영 병기 성분 행', () {
+    // 크리스마스 블렌드 카드 모양 — 성분마다 한글 줄 + 바로 아래 영문 줄이고,
+    // 비율은 영문 줄 행의 오른쪽 끝에 따로 있다. 다음 성분과는 줄 높이의
+    // 0.8배쯤 벌어진다.
+    test('한글 줄과 바로 아래 영문 줄은 성분 하나다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 구지 내추럴',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('Ethiopia Guji Natural',
+            left: 100, top: 185, right: 700, bottom: 265),
+        OcrLine('60%', left: 1500, top: 200, right: 1600, bottom: 260),
+        OcrLine('케냐 니에리 워시드',
+            left: 100, top: 330, right: 700, bottom: 410),
+        OcrLine('Kenya Nyeri Washed',
+            left: 100, top: 415, right: 700, bottom: 495),
+        OcrLine('40%', left: 1500, top: 430, right: 1600, bottom: 490),
+      ]);
+
+      expect(components.map((c) => c.country), ['Ethiopia', 'Kenya']);
+      expect(components.map((c) => c.ratioPercent), [60, 40]);
+    });
+
+    test('같은 언어로 붙은 같은 국가 두 줄은 별개 성분이다', () {
+      // 한 원산지의 두 산지 성분. 언어가 같으면 병기가 아니다. 가공을 같게 둬야
+      // 가공 충돌 가드에 먼저 걸리지 않고 언어 조건만 잰다.
+      final components = parseOcrComponents(const [
+        OcrLine('Ethiopia Guji Natural',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('60%', left: 1500, top: 110, right: 1600, bottom: 170),
+        OcrLine('Ethiopia Sidama Natural',
+            left: 100, top: 185, right: 700, bottom: 265),
+        OcrLine('40%', left: 1500, top: 195, right: 1600, bottom: 255),
+      ]);
+
+      expect(components.map((c) => c.country), ['Ethiopia', 'Ethiopia']);
+      expect(components.map((c) => c.ratioPercent), [60, 40]);
+    });
+
+    test('비율이 서로 다르면 붙어 있어도 별개 성분이다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 구지 60%',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('Ethiopia Sidama 40%',
+            left: 100, top: 185, right: 700, bottom: 265),
+      ]);
+
+      expect(components.map((c) => c.ratioPercent), [60, 40]);
+    });
+
+    test('가공이 서로 다르면 붙어 있어도 별개 성분이다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 구지 내추럴',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('Ethiopia Guji Washed',
+            left: 100, top: 185, right: 700, bottom: 265),
+      ]);
+
+      expect(
+        components.map((c) => c.process),
+        [Process.natural, Process.washed],
+      );
+    });
+
+    test('줄 높이보다 멀리 떨어진 다른 언어의 같은 국가는 별개 성분이다', () {
+      final components = parseOcrComponents(const [
+        OcrLine('Ethiopia Guji Natural',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('에티오피아 시다마 내추럴',
+            left: 100, top: 340, right: 700, bottom: 420),
+      ]);
+
+      expect(components.map((c) => c.country), ['Ethiopia', 'Ethiopia']);
+    });
+
+    test('두 줄로 줄바꿈된 언어판끼리도 병기로 접는다', () {
+      // 아처스 카드 모양 — 한글 제품명 2줄 아래 영문 제품명 2줄. 첫 줄끼리는
+      // 줄 높이의 1.7배 떨어지지만, 한글 블록의 끝과 영문 첫 줄은 0.8배다.
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 시다마 벤사',
+            left: 100, top: 100, right: 700, bottom: 200),
+        OcrLine('코코세 74158 내추럴',
+            left: 200, top: 200, right: 600, bottom: 290),
+        OcrLine('Ethiopia Sidama Bensa',
+            left: 100, top: 370, right: 700, bottom: 470),
+        OcrLine('Kokose 74158 Natural',
+            left: 200, top: 470, right: 600, bottom: 560),
+      ]);
+
+      expect(components, hasLength(1));
+      expect(components.single.process, Process.natural);
+    });
+
+    test('붙어 있어도 국가가 다르면 접지 않는다', () {
+      // 가공을 같게 둬야 가공 충돌 가드에 먼저 걸리지 않고 국가 조건만 잰다.
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 구지 내추럴',
+            left: 100, top: 100, right: 700, bottom: 180),
+        OcrLine('60%', left: 1500, top: 110, right: 1600, bottom: 170),
+        OcrLine('Kenya Nyeri Natural',
+            left: 100, top: 185, right: 700, bottom: 265),
+        OcrLine('40%', left: 1500, top: 195, right: 1600, bottom: 255),
+      ]);
+
+      expect(components.map((c) => c.country), ['Ethiopia', 'Kenya']);
+    });
+
+    test('좌표가 없으면 병기로 접지 않는다', () {
+      // 높이 0인 줄끼리는 간격 조건이 공허하게 참이 된다.
+      final components = parseOcrComponents(const [
+        OcrLine('에티오피아 50%'),
+        OcrLine('Ethiopia 50%'),
+      ]);
+
+      expect(components, hasLength(2));
+    });
+  });
+
+  test('한/영 병기 판정은 같은 높이에 겹쳐 잡힌 줄 두 개에서 멈춘다', () {
+    // ML Kit이 같은 줄을 두 상자로 겹쳐 내면, 줄바꿈 블록을 따라 내려가던
+    // 탐색이 두 상자 사이를 영원히 오가지 않아야 한다(앱이 멈춘다).
+    final lines = [
+      OcrLine('에티오피아 게뎁', left: 20, top: 100, right: 400, bottom: 140),
+      OcrLine('라레사 허니', left: 20, top: 150, right: 300, bottom: 190),
+      OcrLine('라레사 허니', left: 20, top: 150, right: 300, bottom: 190),
+      OcrLine(
+        'Ethiopia Gedeb 30%',
+        left: 20,
+        top: 200,
+        right: 420,
+        bottom: 240,
+      ),
+    ];
+    expect(parseOcrComponents(lines).map((c) => c.country), ['Ethiopia']);
   });
 }

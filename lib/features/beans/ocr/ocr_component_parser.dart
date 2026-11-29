@@ -153,6 +153,10 @@ class _CountryMention {
   final bool ratioBeforeCountry;
   final OcrLine line;
 
+  /// 한/영 병기로 붙어 적힌 같은 성분의 다른 언어판 줄.
+  /// `_mergeBilingualPairs`가 둘을 한 성분으로 접을 때 채운다.
+  final OcrLine? partnerLine;
+
   const _CountryMention({
     required this.lineIndex,
     required this.textOffset,
@@ -161,6 +165,7 @@ class _CountryMention {
     required this.ratio,
     required this.ratioBeforeCountry,
     required this.line,
+    this.partnerLine,
   });
 }
 
@@ -194,6 +199,7 @@ List<OcrComponentDraft> parseOcrComponents(List<OcrLine> lines) {
   if (mentions.isEmpty) return const [];
 
   mentions = _collapseTitleDuplicates(mentions, lines);
+  mentions = _mergeBilingualPairs(mentions, lines);
   final evidence = [
     for (final mention in mentions)
       _hasComponentEvidence(mention, mentions, lines),
@@ -496,6 +502,116 @@ List<_CountryMention> _collapseTitleDuplicates(
   return mentions.where((mention) => !removed.contains(mention)).toList();
 }
 
+final _hangul = RegExp(r'[가-힣]');
+
+/// 한/영 병기 성분 행 — 한글 줄 바로 아래 영문 줄(또는 그 반대)이 같은 국가로
+/// 시작하면 두 줄은 성분 하나다(`에티오피아 리무 게라 가토 내추럴` /
+/// `Ethiopia Limu Gera Gato Natural`). 접지 않으면 국가마다 성분이 둘씩 생긴다.
+///
+/// 같은 국가가 **같은 언어로** 붙어 있으면 접지 않는다 — 한 원산지의 두 가공
+/// 성분(`Ethiopia Natural 60%` / `Ethiopia Washed 40%`)이 그 모양이다. 언어가
+/// 달라도 두 줄의 비율이나 가공이 서로 다르면 별개 성분이다. 앞 줄을 남기고
+/// 뒤 줄은 `partnerLine`으로 붙이며, 비율은 어느 쪽에서 왔든 합친다.
+/// 쌍은 순서대로 한 번씩만 만든다 — 그래서 한 성분의 영문 줄이 다음 성분의
+/// 한글 줄과 다시 묶이지 않는다.
+List<_CountryMention> _mergeBilingualPairs(
+  List<_CountryMention> mentions,
+  List<OcrLine> lines,
+) {
+  final merged = <_CountryMention>[];
+  for (var i = 0; i < mentions.length; i++) {
+    final upper = mentions[i];
+    final lower = i + 1 < mentions.length ? mentions[i + 1] : null;
+    if (lower == null || !_isBilingualPair(upper, lower, lines)) {
+      merged.add(upper);
+      continue;
+    }
+    final ratioFromLower = upper.ratio == null;
+    merged.add(
+      _CountryMention(
+        lineIndex: upper.lineIndex,
+        textOffset: upper.textOffset,
+        matchLength: upper.matchLength,
+        country: upper.country,
+        ratio: upper.ratio ?? lower.ratio,
+        ratioBeforeCountry: ratioFromLower
+            ? lower.ratioBeforeCountry
+            : upper.ratioBeforeCountry,
+        line: upper.line,
+        partnerLine: lower.line,
+      ),
+    );
+    i++;
+  }
+  return merged;
+}
+
+bool _isBilingualPair(
+  _CountryMention upper,
+  _CountryMention lower,
+  List<OcrLine> lines,
+) {
+  if (upper.country != lower.country) return false;
+  bool isHangul(_CountryMention mention) => _hangul.hasMatch(
+    mention.line.text.substring(
+      mention.textOffset,
+      mention.textOffset + mention.matchLength,
+    ),
+  );
+  if (isHangul(upper) == isHangul(lower)) return false;
+  final upperBlock = _textBlock(upper.line, lines);
+  final lowerBlock = _textBlock(lower.line, lines);
+  // 두 언어판이 서로 다른 값을 적고 있으면 병기가 아니라 별개 성분이다.
+  final upperProcess = _boundedProcessMatch(upperBlock.text);
+  final lowerProcess = _boundedProcessMatch(lowerBlock.text);
+  final ratioConflict =
+      upper.ratio != null && lower.ratio != null && upper.ratio != lower.ratio;
+  final processConflict =
+      upperProcess != null &&
+      lowerProcess != null &&
+      upperProcess != lowerProcess;
+  if (ratioConflict || processConflict) return false;
+  final a = upper.line;
+  final b = lower.line;
+  final height = a.height > b.height ? a.height : b.height;
+  // 앞 언어판 블록(줄바꿈된 이어지는 줄 포함)과 뒤 언어판 줄 사이의 세로 간격.
+  // 겹치면 음수다.
+  final gap = b.top >= a.top
+      ? b.top - upperBlock.bottom
+      : a.top - lowerBlock.bottom;
+  return height > 0 && gap <= height;
+}
+
+/// 줄과, 그 바로 아래에 붙어 이어지는 국가 없는 줄들 — 한 항목이 두 줄로
+/// 줄바꿈된 경우(`에티오피아 시다마 벤사 하마쇼` / `코코세 74158 내추럴`).
+({String text, double bottom}) _textBlock(OcrLine line, List<OcrLine> lines) {
+  var text = line.text;
+  var bottom = line.bottom;
+  var last = line;
+  while (true) {
+    OcrLine? next;
+    for (final other in lines) {
+      if (identical(other, last) ||
+          !_hasGeometry(other) ||
+          // 탐색은 아래로만 내려가야 끝난다 — `<`면 같은 높이에 겹친 상자 둘
+          // 사이를 영원히 오간다.
+          other.top <= last.top ||
+          other.top - last.bottom > 0.5 * last.height ||
+          other.left > last.right ||
+          other.right < last.left ||
+          _matchesIn(other.text).isNotEmpty) {
+        continue;
+      }
+      if (next == null || other.top < next.top) next = other;
+    }
+    if (next == null) break;
+    text = '$text\n${next.text}';
+    bottom = next.bottom;
+    last = next;
+  }
+  return (text: text, bottom: bottom);
+}
+
 bool _isTitleBefore(
   _CountryMention first,
   _CountryMention later,
@@ -652,22 +768,30 @@ bool _hasInlineComponentData(_CountryMention mention) {
     mention.textOffset + mention.matchLength,
     ' ',
   );
-  if (ratioPattern.hasMatch(rest)) return true;
-  final lower = rest.toLowerCase();
+  return ratioPattern.hasMatch(rest) || _boundedProcessMatch(rest) != null;
+}
+
+/// 단어 경계가 선 가공 키워드 중 가장 앞의 것. 부분 문자열(`naturally`·
+/// `honeyed`)은 산문이지 가공 표기가 아니다 — `firstProcessMatch`는 `indexOf`라
+/// 이 둘을 못 가린다. `_hasInlineComponentData`는 줄머리 국가만 같은 열에 있으면
+/// 성립하므로, 여기서 막지 않으면 맛 묘사 두 줄이 블렌드가 된다.
+Process? _boundedProcessMatch(String text) {
+  final lower = text.toLowerCase();
   final letter = RegExp(r'[a-z]');
-  for (final key in processKeywords.keys) {
-    final i = lower.indexOf(key);
-    if (i < 0) continue;
+  Process? best;
+  var bestIndex = lower.length;
+  for (final entry in processKeywords.entries) {
+    final i = lower.indexOf(entry.key);
+    if (i < 0 || i >= bestIndex) continue;
     final before = i == 0 ? '' : lower[i - 1];
-    final end = i + key.length;
+    final end = i + entry.key.length;
     final after = end >= lower.length ? '' : lower[end];
-    // 부분 문자열(`naturally`·`honeyed`)은 산문이지 가공 표기가 아니다.
-    // `firstProcessMatch`는 `indexOf`라 이 둘을 못 가린다. 이 갈래는 줄머리
-    // 국가만 같은 열에 있으면 성립하므로, 여기서 막지 않으면 맛 묘사 두 줄이
-    // 블렌드가 된다.
-    if (!letter.hasMatch(before) && !letter.hasMatch(after)) return true;
+    if (!letter.hasMatch(before) && !letter.hasMatch(after)) {
+      best = entry.value;
+      bestIndex = i;
+    }
   }
-  return false;
+  return best;
 }
 
 bool _hasRepeatedTopologyPair(
@@ -811,6 +935,13 @@ OcrComponentDraft _componentFor(
   final nearbyRatio = _nearbyStandaloneRatio(mention, mentions, lines);
   final unlabeled = _unlabeledSpatialFields(lines, mentions, index);
   final useSequentialFields = hasLocalSection || !unlabeled.hasLayout;
+  // 반복 배치에서는 순차 필드를 버리지만, 앵커 줄(과 그 병기 줄) 안에 국가와
+  // 함께 적힌 가공(`45% ecuador meridiano, washed`)은 그 성분의 것이 확실하다.
+  // 표 후보는 국가가 든 줄을 제외하므로 여기서 따로 읽지 않으면 사라진다.
+  final partner = mention.partnerLine;
+  final anchorProcess =
+      _boundedProcessMatch(segment.first) ??
+      (partner == null ? null : _boundedProcessMatch(partner.text));
   final useSequentialRegion =
       hasLocalSection || (!unlabeled.hasLayout && mentions.length > 1);
   final sequentialRatio = hasLocalSection
@@ -818,12 +949,18 @@ OcrComponentDraft _componentFor(
       : _labeledRatio(segment);
   return OcrComponentDraft(
     country: mention.country,
+    // 라벨 없는 표 배치(`_repeatedLayout`)에서는 지역을 채우지 않는다. 국가 옆
+    // 줄이 지역인지 농장·품종·생산자·맛 묘사인지 좌표로는 가릴 수 없어서, 실카드
+    // 코퍼스에서 이 경로가 채운 지역은 하나도 맞지 않았다(농장 `Vista al Valle`,
+    // 컵노트 조각, `bio control 70940%`). 그 줄은 칩으로 남아 사용자가 배정한다.
     region: spatialRegion != null
         ? _cleanRegion(spatialRegion)
-        : unlabeled.region ?? (useSequentialRegion ? sequentialRegion : null),
-    process: spatialProcess == null
-        ? unlabeled.process ?? (useSequentialFields ? sequentialProcess : null)
-        : _labeledProcessValue(spatialProcess),
+        : (useSequentialRegion ? sequentialRegion : null),
+    process: spatialProcess != null
+        ? _labeledProcessValue(spatialProcess)
+        : useSequentialFields
+        ? unlabeled.process ?? sequentialProcess
+        : anchorProcess ?? unlabeled.process,
     ratioPercent:
         mention.ratio ??
         nearbyRatio ??
@@ -852,15 +989,14 @@ class _RepeatedLayout {
   });
 }
 
-({bool hasLayout, String? region, Process? process, int? ratioPercent})
-_unlabeledSpatialFields(
+({bool hasLayout, Process? process, int? ratioPercent}) _unlabeledSpatialFields(
   List<OcrLine> lines,
   List<_CountryMention> mentions,
   int ownerIndex,
 ) {
   final layout = _repeatedLayout(mentions);
   if (layout == null) {
-    return (hasLayout: false, region: null, process: null, ratioPercent: null);
+    return (hasLayout: false, process: null, ratioPercent: null);
   }
   final candidates = <OcrLine>[
     for (final line in lines)
@@ -877,16 +1013,7 @@ _unlabeledSpatialFields(
   for (final candidate in candidates) {
     ratio ??= _ratioFrom(candidate.text);
   }
-  String? region;
-  for (final candidate in candidates) {
-    region ??= _unlabeledRegion(candidate.text);
-  }
-  return (
-    hasLayout: true,
-    region: region,
-    process: process,
-    ratioPercent: ratio,
-  );
+  return (hasLayout: true, process: process, ratioPercent: ratio);
 }
 
 _RepeatedLayout? _repeatedLayout(List<_CountryMention> mentions) {
@@ -1378,7 +1505,8 @@ Process _labeledProcessValue(String value) {
   for (final entry in processKeywords.entries) {
     if (normalized == entry.key) return entry.value;
   }
-  return Process.other;
+  // 한/영 병기 값(`내추럴 Natural`)처럼 가공 키워드만으로 이뤄진 값도 그 가공이다.
+  return _standaloneProcess(value) ?? Process.other;
 }
 
 String? _firstRegion(List<String> segment, Set<int> excludedIndexes) {

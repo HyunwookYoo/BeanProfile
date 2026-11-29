@@ -28,9 +28,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Flutter를 로컬 개발 버전(3.44.6)에 고정한다 — stable 3.50은 `package:flutter/material.dart`
+      # import 자체를 deprecated로 표시해 `flutter analyze`가 info 46건으로 실패한다(v1.0.6 실측).
+      # 이 게이트는 로컬과 같은 SDK로 코드를 검사한다. material_ui 이전은 별도 정비 작업이다.
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.44.6'
       - run: flutter pub get
       - name: Codegen (drift 등) — 있을 때만
         run: |

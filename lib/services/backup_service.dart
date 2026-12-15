@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -24,6 +25,14 @@ abstract class BackupService {
 
   /// 노출(문서) 폴더의 백업 `.json` 목록(최신 먼저).
   Future<List<BackupFile>> listBackups();
+
+  /// 시스템 파일 선택 창으로 기기 어디서든 백업을 고를 수 있는지. Android만이다 —
+  /// 문서 폴더가 앱 내부라 사용자가 파일을 넣을 수 없다. iOS는 Files 앱으로 넣는다.
+  bool get canPickFile;
+
+  /// 시스템 파일 선택 창에서 고른 파일을 임시 폴더로 복사해 돌려준다. 닫으면 null.
+  /// 문서 폴더로 복사하지 않는다 — 백업이 아닌 파일을 골라도 목록에 남지 않게.
+  Future<BackupFile?> pickBackupFile();
 
   /// 파일을 읽어 디코드하고, 사진을 새 기기에 기록한 뒤
   /// photoPath를 재작성한 스냅샷을 돌려준다(DB 교체는 호출부가 수행).
@@ -74,6 +83,19 @@ class SharePlusBackupService implements BackupService {
     ];
     result.sort((a, b) => b.modified.compareTo(a.modified));
     return result;
+  }
+
+  @override
+  bool get canPickFile => Platform.isAndroid;
+
+  @override
+  Future<BackupFile?> pickBackupFile() async {
+    final picked = await FileSelectorPlatform.instance.openFile();
+    if (picked == null) return null;
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/picked-backup.json');
+    await file.writeAsBytes(await picked.readAsBytes());
+    return BackupFile(path: file.path, name: picked.name, modified: DateTime.now());
   }
 
   @override

@@ -45,6 +45,8 @@ dependencies:
   image_picker: ^1.2.3
   path_provider: ^2.1.6
   share_plus: ^13.2.1
+  file_selector_android: ^0.5.2+11
+  file_selector_platform_interface: ^2.7.0
 
 dev_dependencies:
   flutter_test:
@@ -62,6 +64,8 @@ dev_dependencies:
   build_runner: ^2.15.1
   async: ^2.13.1
   flutter_launcher_icons: ^0.14.4
+  plugin_platform_interface: ^2.1.8
+  path_provider_platform_interface: ^2.1.2
 
 # 앱 아이콘 (적응형): iOS 라이트=icon(A2 오트) / 다크=icon_dark(A 에스프레소) / 틴티드 자동, Android=icon_dark(A).
 flutter_launcher_icons:

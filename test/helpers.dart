@@ -153,14 +153,25 @@ class FakePhotoService implements PhotoService {
 }
 
 class FakeBackupService implements BackupService {
-  FakeBackupService({this.backups = const [], TasteSnapshot? readResult, this.throwOnRead = false})
-      : _readResult = readResult;
+  FakeBackupService({
+    this.backups = const [],
+    TasteSnapshot? readResult,
+    this.throwOnRead = false,
+    this.canPickFile = false,
+    this.pickResult,
+    this.throwOnPick = false,
+  }) : _readResult = readResult;
   final List<BackupFile> backups;
   final TasteSnapshot? _readResult;
   final bool throwOnRead;
+  @override
+  final bool canPickFile;
+  final BackupFile? pickResult;
+  final bool throwOnPick;
 
   int exportCalls = 0;
   int readCalls = 0;
+  int pickCalls = 0;
   TasteSnapshot? lastExported;
 
   @override
@@ -171,6 +182,13 @@ class FakeBackupService implements BackupService {
 
   @override
   Future<List<BackupFile>> listBackups() async => backups;
+
+  @override
+  Future<BackupFile?> pickBackupFile() async {
+    pickCalls++;
+    if (throwOnPick) throw Exception('picker');
+    return pickResult;
+  }
 
   @override
   Future<TasteSnapshot> readBackup(BackupFile file) async {

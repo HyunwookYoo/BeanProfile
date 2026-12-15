@@ -129,15 +129,29 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
     if (!context.mounted) return;
-    if (files.isEmpty) {
+    if (files.isEmpty && !service.canPickFile) {
       _snack(context, '가져올 백업 파일이 없어요 — Files 앱의 이 폴더에 .json을 넣어 주세요');
       return;
     }
 
-    final picked = await showModalBottomSheet<BackupFile>(
-      context: context,
-      builder: (_) => _FileSheet(files: files),
-    );
+    // 앱 폴더에 백업이 없으면 고를 목록이 없으니 바로 시스템 파일 선택 창을 연다.
+    final choice = files.isEmpty
+        ? const _PickFromDevice()
+        : await showModalBottomSheet<Object>(
+            context: context,
+            builder: (_) => _FileSheet(files: files, canPickFile: service.canPickFile),
+          );
+    BackupFile? picked;
+    if (choice is _PickFromDevice) {
+      try {
+        picked = await service.pickBackupFile();
+      } catch (e) {
+        if (context.mounted) _snack(context, '파일을 열 수 없어요: $e');
+        return;
+      }
+    } else if (choice is BackupFile) {
+      picked = choice;
+    }
     if (picked == null || !context.mounted) return;
 
     final ok = await showDialog<bool>(
@@ -156,9 +170,15 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
+/// 파일 시트에서 "기기에서 파일 찾기"를 골랐다는 표시.
+class _PickFromDevice {
+  const _PickFromDevice();
+}
+
 class _FileSheet extends StatelessWidget {
-  const _FileSheet({required this.files});
+  const _FileSheet({required this.files, required this.canPickFile});
   final List<BackupFile> files;
+  final bool canPickFile;
 
   @override
   Widget build(BuildContext context) {
@@ -184,6 +204,12 @@ class _FileSheet extends StatelessWidget {
                 title: Text(f.name, style: monoStyle(size: 12, weight: FontWeight.w700, color: c.espresso)),
                 subtitle: Text(_fmt(f.modified), style: TextStyle(fontSize: 11, color: c.appMuted)),
                 onTap: () => Navigator.of(context).pop(f),
+              ),
+            if (canPickFile)
+              ListTile(
+                leading: Icon(Icons.folder_open_outlined, color: c.cremaInk),
+                title: const Text('기기에서 파일 찾기', style: TextStyle(fontWeight: FontWeight.w700)),
+                onTap: () => Navigator.of(context).pop(const _PickFromDevice()),
               ),
           ],
         ),

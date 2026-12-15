@@ -27,7 +27,7 @@
 |---|---|---|
 | 백업 시점 | **수동** — 업데이트 전에 사용자가 내보내기를 누른다 | 사용자 답(2026-12-15). 자동·주기 백업은 만들지 않는다 |
 | 가져오기 | Android에 **시스템 파일 선택 창**(SAF `ACTION_OPEN_DOCUMENT`) 추가 | 다운로드 폴더 · 카톡 받은 파일 · Google Drive 모두 한 창에서 고른다. 재설치 뒤에도 권한 없이 읽힌다 |
-| 내보내기 | **무변경** — 공유 시트 | Drive나 카톡 "나에게 보내기"로 보내면 기기 밖에 남아 폰 교체·초기화까지 견딘다 |
+| 내보내기 | **무변경** — 공유 시트 | Drive에 저장하면 기기 밖에 남아 폰 교체·초기화까지 견딘다. 카톡 "나에게 보내기"는 보조 — 받은 파일은 보관 기간이 지나면 사라질 수 있고, 선택 창에 보이려면 먼저 기기에 저장해야 한다(최종 리뷰 반영) |
 | 의존성 | `file_selector_android` + `file_selector_platform_interface`만 | 앱용 `file_selector`는 iOS 구현(`file_selector_ios`)을 끌고 온다. M5가 `file_picker`를 피한 이유(iOS CI 위험)를 그대로 지킨다 |
 | 파일 형식 필터 | **걸지 않는다** | 카톡·Drive가 JSON에 붙이는 MIME이 제각각(`application/octet-stream`·`text/plain` 등)이라 필터가 백업을 숨길 수 있다. 판별은 디코드가 한다 |
 | 가져오기 방식 | **전체 교체 유지**(M5) | 이전은 빈 Android에 받고, 사고 복구는 통째 되돌리기다. 병합은 필요 없다 |
@@ -102,7 +102,7 @@ Future<BackupFile?> pickBackupFile();
 
 **실측 (2026-12-15, Android 에뮬레이터 · `pm clear`로 재설치 상태 재현).** 가져오기가 시스템 파일 선택 창을 바로 열었고, 다운로드 폴더의 `.json` 두 개가 필터 없이 다 보였다. 실제 백업(9 MB, 사진 포함) → `복원했어요 · 원두 3개`, 원두 3개가 사진·시음과 함께 복원. `not-a-backup.json`(`hello`) → `백업 파일을 읽을 수 없어요: FormatException…`, 원두 3개 유지. 내보내기 뒤 가져오기 → 시트에 내보낸 파일과 `기기에서 파일 찾기`가 함께 보임. 선택 창으로 고른 파일은 목록에 나타나지 않음. 공유 시트에 Drive가 뜸.
 
-**구현하며 확인한 사실.** `file_selector_android`는 고른 문서를 **자기 캐시에 먼저 복사한 경로**를 주고(`FileUtils.getPathFromCopyOfFileFromUri`), 그 복사가 실패하면(`SecurityException`·`IOException`) 예외가 아니라 `null`을 돌려준다 — 사용자에게는 취소와 똑같이 아무 일도 안 일어난 것으로 보인다.
+**구현하며 확인한 사실.** `file_selector_android`는 고른 문서를 **자기 캐시에 먼저 복사한 경로**를 주고(`FileUtils.getPathFromCopyOfFileFromUri`), 읽기가 실패하면 `Exception("Failed to read file: <uri>")`로 완료돼 `파일을 열 수 없어요` 스낵이 된다 — `null`은 사용자가 창을 닫았을 때뿐이다(`FileSelectorApiImpl.java` `onResult`; 최종 리뷰가 정정). 복사와 바이트 읽기가 액티비티 결과 콜백(메인 스레드)에서 일어나므로, 기기에 캐시되지 않은 Drive 파일을 고르면 내려받는 동안 앱이 멈출 수 있다 — 에뮬레이터 실측은 다운로드 폴더만 했고 Drive·release 빌드는 온디바이스 확인 대상이다.
 
 ## 7. 문서 갱신
 

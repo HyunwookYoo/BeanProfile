@@ -87,9 +87,9 @@ void main() {
       await t.pump();
 
       await t.enterText(find.byKey(const Key('field-name')), '하우스');
-      await t.enterText(find.byKey(const Key('field-altitude-1')), '1800m');
       await t.enterText(find.byKey(const Key('field-country-0')), 'Brazil');
       await t.enterText(find.byKey(const Key('field-country-1')), 'Ethiopia');
+      await t.enterText(find.byKey(const Key('field-altitude-1')), '1800m');
       await t.tap(find.byKey(const Key('save-bean')));
       await t.pumpAndSettle();
 

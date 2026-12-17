@@ -239,6 +239,48 @@ void main() {
     expect(find.byKey(const Key('field-country-1')), findsNothing);
   });
 
+  testWidgets('blend country keeps focus while the incomplete warning toggles',
+      (t) async {
+    // 경고 문구는 ListView에서 구성 원두 칸보다 앞에 있다. 두 번째 국가의 첫 글자에
+    // 경고가 사라지면 뒤 칸들의 위치가 한 칸씩 당겨지는데, 칸이 위치로만 짝지어지면
+    // 입력칸이 새로 만들어지며 포커스가 제품명으로 튀어 나머지 글자가 거기로 들어갔다.
+    t.view.physicalSize = const Size(800, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    await t.pumpWidget(ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        theme: AppTheme.light,
+        home: const BeanFormScreen(initialType: BeanType.blend),
+      ),
+    ));
+    await t.pump();
+    String text(String key) =>
+        t.widget<TextField>(find.byKey(Key(key))).controller!.text;
+    const warning = Key('incomplete-blend-warning');
+
+    await t.enterText(find.byKey(const Key('field-country-0')), 'Brazil');
+    await t.enterText(find.byKey(const Key('field-country-1')), 'E');
+    await t.pump();
+    expect(find.byKey(warning), findsNothing);
+    // 사용자가 이어서 치는 글자는 지금 연결된 입력칸으로 간다.
+    t.testTextInput.enterText('Ethiopia');
+    await t.pump();
+    expect(text('field-country-1'), 'Ethiopia');
+    expect(text('field-name'), isEmpty);
+
+    // 다 지우면 경고가 다시 나타나 칸이 한 칸씩 밀린다.
+    t.testTextInput.enterText('');
+    await t.pump();
+    expect(find.byKey(warning), findsOneWidget);
+    t.testTextInput.enterText('Kenya');
+    await t.pump();
+    expect(text('field-country-1'), 'Kenya');
+    expect(text('field-name'), isEmpty);
+  });
+
   testWidgets('single still requires first country', (t) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);

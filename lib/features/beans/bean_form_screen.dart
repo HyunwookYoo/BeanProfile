@@ -498,6 +498,9 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
   Widget _componentEditor(int i) {
     final comp = _components[i];
     return Padding(
+      // ListView는 키 없는 칸을 위치로 짝짓는다. 앞쪽 경고 문구가 나타나거나 사라지면
+      // 칸이 새로 만들어져 입력 중인 칸의 포커스가 사라지므로, 구성 원두로 짝짓는다.
+      key: ObjectKey(comp),
       padding: const EdgeInsets.only(top: 8),
       child: Column(children: [
         Row(children: [

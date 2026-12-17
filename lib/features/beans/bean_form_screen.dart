@@ -40,7 +40,8 @@ class _ComponentDraft {
   bool processFromOcr;
   bool ratioFromOcr;
   final ratio = TextEditingController();
-  void dispose() { country.dispose(); region.dispose(); ratio.dispose(); }
+  final altitude = TextEditingController();
+  void dispose() { country.dispose(); region.dispose(); ratio.dispose(); altitude.dispose(); }
 }
 
 class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
@@ -51,6 +52,7 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
   BeanType _type = BeanType.singleOrigin;
   RoastLevel? _roast;
   DateTime? _roastDate;
+  bool _roastDateFromOcr = false;
   final _components = [_ComponentDraft()];
   bool _saving = false;
   bool _copyingDiagnostics = false;
@@ -80,6 +82,7 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
           d.region.text = comp.region ?? '';
           d.process = comp.process;
           d.ratio.text = comp.ratioPercent?.toString() ?? '';
+          d.altitude.text = comp.altitude ?? '';
           return d;
         }));
       if (_components.isEmpty) _components.add(_ComponentDraft());
@@ -114,6 +117,7 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
       }
       _roast = d.roastLevel;
       _roastDate = d.roastDate;
+      _roastDateFromOcr = d.roastDate != null;
       if (d.cupNotes.isNotEmpty) _cupNotes.text = d.cupNotes.join(', ');
     }
     if (_type == BeanType.singleOrigin && _components.length > 1) {
@@ -316,6 +320,7 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
                 region: c.region.text.trim().isEmpty ? null : c.region.text.trim(),
                 process: c.process,
                 ratioPercent: int.tryParse(c.ratio.text.trim()),
+                altitude: c.altitude.text.trim().isEmpty ? null : c.altitude.text.trim(),
               ),
         ],
         photoPath: photoPath,
@@ -393,20 +398,40 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
           onChanged: (v) => setState(() => _roast = v),
         ),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: Text(_roastDate == null ? '로스팅 날짜 없음'
-              : '로스팅 ${_roastDate!.toIso8601String().substring(0, 10)}'
-                  '${_auto && widget.draft!.roastDate != null ? '  · OCR 자동' : ''}')),
-          TextButton(
-            onPressed: () async {
-              final picked = await showDatePicker(context: context,
-                  firstDate: DateTime(2015), lastDate: DateTime(2100),
-                  initialDate: DateTime.now());
-              if (picked != null) setState(() => _roastDate = picked);
-            },
-            child: const Text('날짜 선택'),
+        InkWell(
+          key: const Key('field-roast-date'),
+          onTap: () async {
+            final picked = await showDatePicker(context: context,
+                firstDate: DateTime(2015), lastDate: DateTime(2100),
+                initialDate: _roastDate ?? DateTime.now());
+            if (picked != null) {
+              setState(() { _roastDate = picked; _roastDateFromOcr = false; });
+            }
+          },
+          child: InputDecorator(
+            isEmpty: _roastDate == null,
+            decoration: InputDecoration(
+              labelText: '로스팅 날짜',
+              helper: _roastDateFromOcr
+                  ? const Text('OCR 자동', key: Key('ocr-auto-roast-date'))
+                  : null,
+              suffixIcon: _roastDate == null
+                  ? const Icon(Icons.calendar_today_outlined)
+                  : IconButton(
+                      key: const Key('roast-date-clear'),
+                      tooltip: '날짜 지우기',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(() {
+                        _roastDate = null;
+                        _roastDateFromOcr = false;
+                      }),
+                    ),
+            ),
+            child: Text(_roastDate == null
+                ? ''
+                : _roastDate!.toIso8601String().substring(0, 10)),
           ),
-        ]),
+        ),
         const SizedBox(height: 10),
         TextField(controller: _cupNotes,
             decoration: InputDecoration(
@@ -547,6 +572,11 @@ class _BeanFormScreenState extends ConsumerState<BeanFormScreen> {
                 ))),
           ],
         ]),
+        TextField(
+          key: Key('field-altitude-$i'),
+          controller: comp.altitude,
+          decoration: const InputDecoration(labelText: '고도', hintText: '1,900m'),
+        ),
       ]),
     );
   }

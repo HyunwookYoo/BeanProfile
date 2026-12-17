@@ -169,6 +169,10 @@ void main() {
 
   testWidgets('later user-edited process-only row requires confirmation',
       (t) async {
+    // 구성 원두마다 고도 줄이 있어 두 번째 가공 칸이 기본 600px 화면 밖으로 밀린다.
+    t.view.physicalSize = const Size(800, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     await t.pumpWidget(ProviderScope(
